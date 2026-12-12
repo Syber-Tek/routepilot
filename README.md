@@ -18,7 +18,7 @@ Tick each item as it is finished.
 - [x] Distance, flight time and battery estimates
 - [x] Drawing and deleting no-fly zones
 - [x] Automatic routing around zones (A*)
-- [ ] Animated flight with battery, speed and time remaining
+- [x] Animated flight with battery, speed and time remaining
 - [ ] Replanning when a zone is added mid-flight
 - [ ] Saving and loading missions
 
