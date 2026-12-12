@@ -1,5 +1,4 @@
-import { useMemo } from 'react'
-import { divIcon, type LatLngExpression } from 'leaflet'
+import { divIcon } from 'leaflet'
 import { CircleMarker, MapContainer, Marker, Polygon, Polyline, TileLayer, useMapEvents } from 'react-leaflet'
 import type { LatLngPosition, MapMode, NoFlyZone } from '../types/mission'
 
@@ -8,6 +7,7 @@ interface MissionMapProps {
   zones: NoFlyZone[]
   draftZone: LatLngPosition[]
   mode: MapMode
+  route: LatLngPosition[]
   onAddWaypoint: (position: LatLngPosition) => void
   onAddZonePoint: (position: LatLngPosition) => void
 }
@@ -34,12 +34,8 @@ function MapClickHandler({
 
 const zoneStyle = { color: '#dc2626', weight: 2, fillColor: '#dc2626', fillOpacity: 0.15 }
 
-export default function MissionMap({ waypoints, zones, draftZone, mode, onAddWaypoint, onAddZonePoint }: MissionMapProps) {
+export default function MissionMap({ waypoints, zones, draftZone, mode, route, onAddWaypoint, onAddZonePoint }: MissionMapProps) {
   const center: LatLngPosition = [5.6037, -0.187]
-  const routePositions = useMemo<LatLngExpression[]>(
-    () => waypoints.map(([latitude, longitude]) => [latitude, longitude]),
-    [waypoints],
-  )
 
   return (
     <MapContainer center={center} zoom={13} scrollWheelZoom className="mission-map">
@@ -48,8 +44,8 @@ export default function MissionMap({ waypoints, zones, draftZone, mode, onAddWay
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <MapClickHandler mode={mode} onAddWaypoint={onAddWaypoint} onAddZonePoint={onAddZonePoint} />
-      {waypoints.length > 1 && (
-        <Polyline positions={routePositions} pathOptions={{ color: '#2563eb', weight: 4 }} />
+      {route.length > 1 && (
+        <Polyline positions={route} pathOptions={{ color: '#16a34a', weight: 4 }} />
       )}
       {zones.map((zone) => (
         <Polygon key={zone.id} positions={zone.vertices} pathOptions={zoneStyle} />

@@ -23,6 +23,11 @@
 .mission-estimate dt { color: #738096; font-size: 13px; }
 .mission-estimate dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .battery-warning { margin: 12px 0 0; padding: 8px 10px; border-radius: 6px; background: #fff4e5; color: #b54708; font-size: 12px; font-weight: 600; }
+.route-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid #edf0f5; }
+.route-hint, .route-ok, .route-error { margin: 10px 0 0; font-size: 13px; }
+.route-hint { color: #738096; }
+.route-ok { color: #15803d; font-weight: 700; }
+.route-error { padding: 8px 10px; border-radius: 6px; background: #fef3f2; color: #b42318; font-weight: 600; }
 .zone-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid #edf0f5; }
 .draw-zone-button, .draft-actions button { height: 34px; padding: 0 12px; border: 1px solid #cfd7e5; border-radius: 7px; background: #fff; color: #344054; cursor: pointer; font-weight: 700; font-size: 13px; }
 .draw-zone-button { width: 100%; margin-top: 10px; border-color: #f3b8b8; color: #b42318; }

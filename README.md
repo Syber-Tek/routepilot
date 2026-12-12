@@ -17,7 +17,7 @@ Tick each item as it is finished.
 - [x] Map with click-to-add waypoints, undo and clear
 - [x] Distance, flight time and battery estimates
 - [x] Drawing and deleting no-fly zones
-- [ ] Automatic routing around zones (A*)
+- [x] Automatic routing around zones (A*)
 - [ ] Animated flight with battery, speed and time remaining
 - [ ] Replanning when a zone is added mid-flight
 - [ ] Saving and loading missions
@@ -53,6 +53,7 @@ Open the address shown in the terminal, usually `http://localhost:5173`.
 | `npm run dev` | Start the development server |
 | `npm run build` | Type-check and build for production |
 | `npm run lint` | Run the linter |
+| `npm test` | Run the planner tests with Vitest |
 | `npm run preview` | Preview the production build |
 
 ### Tailwind setup

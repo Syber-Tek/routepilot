@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import MissionMap from './components/MissionMap'
 import { estimateMission } from './lib/battery'
+import { planRoute } from './lib/planner'
 import type { LatLngPosition, MapMode, NoFlyZone } from './types/mission'
 import './App.css'
 
@@ -20,7 +21,9 @@ function App() {
   const [zones, setZones] = useState<NoFlyZone[]>([])
   const [mode, setMode] = useState<MapMode>('waypoint')
   const [draftZone, setDraftZone] = useState<LatLngPosition[]>([])
-  const estimate = useMemo(() => estimateMission(waypoints), [waypoints])
+  const route = useMemo(() => planRoute(waypoints, zones), [waypoints, zones])
+  // Estimate battery from the real route when there is one, not the straight lines.
+  const estimate = useMemo(() => estimateMission(route.ok ? route.path : waypoints), [route, waypoints])
 
   const addWaypoint = (position: LatLngPosition) => {
     setWaypoints((current) => [...current, position])
@@ -118,6 +121,17 @@ function App() {
             )}
           </div>
 
+          <div className="route-panel">
+            <p className="panel-label">Route</p>
+            {waypoints.length < 2 ? (
+              <p className="route-hint">Add at least two waypoints to plan a route.</p>
+            ) : route.ok ? (
+              <p className="route-ok">Path ready · {formatDistance(route.distanceM)}</p>
+            ) : (
+              <p className="route-error">{route.reason}</p>
+            )}
+          </div>
+
           <div className="zone-panel">
             <p className="panel-label">No-fly zones</p>
             {mode === 'zone' ? (
@@ -165,6 +179,7 @@ function App() {
             zones={zones}
             draftZone={draftZone}
             mode={mode}
+            route={route.ok ? route.path : []}
             onAddWaypoint={addWaypoint}
             onAddZonePoint={addZonePoint}
           />
