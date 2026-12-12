@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import MissionMap from './components/MissionMap'
-import { estimateMission } from './lib/battery'
+import { batteryUsedPct, CRUISE_SPEED_MPS, estimateMission, LOW_BATTERY_PCT } from './lib/battery'
+import { positionAtDistance } from './lib/flight'
+import { planRoute } from './lib/planner'
 import type { LatLngPosition, MapMode, NoFlyZone } from './types/mission'
 import './App.css'
 
@@ -20,10 +22,83 @@ function App() {
   const [zones, setZones] = useState<NoFlyZone[]>([])
   const [mode, setMode] = useState<MapMode>('waypoint')
   const [draftZone, setDraftZone] = useState<LatLngPosition[]>([])
-  const estimate = useMemo(() => estimateMission(waypoints), [waypoints])
+  const [loopClosed, setLoopClosed] = useState(false)
+  const [isFlying, setIsFlying] = useState(false)
+  const [flownM, setFlownM] = useState(0)
+  const flownRef = useRef(0)
+
+  // Closing the loop simply adds the start point as the last leg.
+  const routeWaypoints = useMemo(
+    () => (loopClosed && waypoints.length >= 2 ? [...waypoints, waypoints[0]] : waypoints),
+    [loopClosed, waypoints],
+  )
+  const route = useMemo(() => planRoute(routeWaypoints, zones), [routeWaypoints, zones])
+  // Estimate battery from the real route when there is one, not the straight lines.
+  const estimate = useMemo(() => estimateMission(route.ok ? route.path : waypoints), [route, waypoints])
+
+  const flightTimeMin = flownM / CRUISE_SPEED_MPS / 60
+  const batteryLeftPct = Math.max(0, 100 - batteryUsedPct(flightTimeMin))
+  const dronePosition = route.ok && (isFlying || flownM > 0) ? positionAtDistance(route.path, flownM) : null
+
+  useEffect(() => {
+    if (!isFlying || !route.ok) return
+
+    let frame = 0
+    let last = performance.now()
+    const tick = (now: number) => {
+      const deltaM = ((now - last) / 1000) * CRUISE_SPEED_MPS
+      last = now
+      const nextM = Math.min(flownRef.current + deltaM, route.distanceM)
+      flownRef.current = nextM
+      setFlownM(nextM)
+      if (nextM >= route.distanceM) {
+        setIsFlying(false)
+        return
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [isFlying, route])
+
+  const stopFlight = () => {
+    setIsFlying(false)
+    setFlownM(0)
+    flownRef.current = 0
+  }
 
   const addWaypoint = (position: LatLngPosition) => {
+    stopFlight()
     setWaypoints((current) => [...current, position])
+  }
+
+  const undoWaypoint = () => {
+    stopFlight()
+    setWaypoints((current) => current.slice(0, -1))
+  }
+
+  const clearWaypoints = () => {
+    stopFlight()
+    setWaypoints([])
+  }
+
+  const toggleLoop = () => {
+    stopFlight()
+    setLoopClosed((current) => !current)
+  }
+
+  const handleWaypointClick = (index: number) => {
+    // Clicking the start point closes or opens the loop.
+    if (index === 0 && waypoints.length >= 2) toggleLoop()
+  }
+
+  const toggleFlight = () => {
+    if (!route.ok || waypoints.length < 2) return
+    if (flownRef.current >= route.distanceM) {
+      flownRef.current = 0
+      setFlownM(0)
+    }
+    setIsFlying((current) => !current)
   }
 
   const startDrawingZone = () => {
@@ -38,6 +113,7 @@ function App() {
   const finishZone = () => {
     // A polygon needs at least three corners.
     if (draftZone.length < 3) return
+    stopFlight()
     setZones((current) => [...current, { id: crypto.randomUUID(), vertices: draftZone }])
     setDraftZone([])
     setMode('waypoint')
@@ -49,6 +125,7 @@ function App() {
   }
 
   const deleteZone = (id: string) => {
+    stopFlight()
     setZones((current) => current.filter((zone) => zone.id !== id))
   }
 
@@ -60,10 +137,10 @@ function App() {
           <h1>RoutePilot</h1>
         </div>
         <div className="waypoint-actions">
-          <button type="button" onClick={() => setWaypoints((current) => current.slice(0, -1))} disabled={waypoints.length === 0}>
+          <button type="button" onClick={undoWaypoint} disabled={waypoints.length === 0}>
             Undo
           </button>
-          <button type="button" onClick={() => setWaypoints([])} disabled={waypoints.length === 0}>
+          <button type="button" onClick={clearWaypoints} disabled={waypoints.length === 0}>
             Clear
           </button>
         </div>
@@ -118,6 +195,64 @@ function App() {
             )}
           </div>
 
+          <div className="route-panel">
+            <p className="panel-label">Route</p>
+            {waypoints.length < 2 ? (
+              <p className="route-hint">Add at least two waypoints to plan a route.</p>
+            ) : route.ok ? (
+              <p className="route-ok">Path ready · {formatDistance(route.distanceM)}</p>
+            ) : (
+              <p className="route-error">{route.reason}</p>
+            )}
+            <button
+              type="button"
+              className={`loop-button${loopClosed ? ' active' : ''}`}
+              onClick={toggleLoop}
+              disabled={waypoints.length < 2}
+            >
+              {loopClosed ? 'Open route' : 'Close loop to start'}
+            </button>
+          </div>
+
+          <div className="flight-panel">
+            <p className="panel-label">Flight simulation</p>
+            {route.ok && waypoints.length >= 2 ? (
+              <>
+                <div className="flight-actions">
+                  <button type="button" className="primary-button" onClick={toggleFlight}>
+                    {isFlying ? 'Pause' : flownM >= route.distanceM ? 'Fly again' : flownM > 0 ? 'Resume' : 'Start flight'}
+                  </button>
+                  <button type="button" onClick={stopFlight} disabled={flownM === 0 && !isFlying}>
+                    Reset
+                  </button>
+                </div>
+                <dl className="flight-stats">
+                  <div>
+                    <dt>Speed</dt>
+                    <dd>{CRUISE_SPEED_MPS} m/s</dd>
+                  </div>
+                  <div>
+                    <dt>Flown</dt>
+                    <dd>{formatDistance(flownM)}</dd>
+                  </div>
+                  <div>
+                    <dt>Time left</dt>
+                    <dd>{formatDuration((route.distanceM - flownM) / CRUISE_SPEED_MPS / 60)}</dd>
+                  </div>
+                  <div>
+                    <dt>Battery left</dt>
+                    <dd>{Math.round(batteryLeftPct)}%</dd>
+                  </div>
+                </dl>
+                {batteryLeftPct < LOW_BATTERY_PCT && (
+                  <p className="battery-warning">Low battery during this flight.</p>
+                )}
+              </>
+            ) : (
+              <p className="route-hint">Plan a safe route first.</p>
+            )}
+          </div>
+
           <div className="zone-panel">
             <p className="panel-label">No-fly zones</p>
             {mode === 'zone' ? (
@@ -165,8 +300,11 @@ function App() {
             zones={zones}
             draftZone={draftZone}
             mode={mode}
+            route={route.ok ? route.path : []}
+            dronePosition={dronePosition}
             onAddWaypoint={addWaypoint}
             onAddZonePoint={addZonePoint}
+            onWaypointClick={handleWaypointClick}
           />
           <div className="map-tip">
             {mode === 'zone' ? 'Click to place zone corners' : 'Click anywhere to add a waypoint'}

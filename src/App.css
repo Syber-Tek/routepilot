@@ -23,6 +23,25 @@
 .mission-estimate dt { color: #738096; font-size: 13px; }
 .mission-estimate dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .battery-warning { margin: 12px 0 0; padding: 8px 10px; border-radius: 6px; background: #fff4e5; color: #b54708; font-size: 12px; font-weight: 600; }
+.route-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid #edf0f5; }
+.route-hint, .route-ok, .route-error { margin: 10px 0 0; font-size: 13px; }
+.route-hint { color: #738096; }
+.route-ok { color: #15803d; font-weight: 700; }
+.route-error { padding: 8px 10px; border-radius: 6px; background: #fef3f2; color: #b42318; font-weight: 600; }
+.loop-button { width: 100%; height: 32px; margin-top: 10px; border: 1px solid #cfd7e5; border-radius: 7px; background: #fff; color: #344054; cursor: pointer; font-size: 12px; font-weight: 700; }
+.loop-button.active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+.loop-button:disabled { cursor: not-allowed; opacity: 0.45; }
+.flight-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid #edf0f5; }
+.flight-actions { display: flex; gap: 8px; margin-top: 10px; }
+.flight-actions button { height: 34px; padding: 0 12px; border: 1px solid #cfd7e5; border-radius: 7px; background: #fff; color: #344054; cursor: pointer; font-size: 13px; font-weight: 700; }
+.flight-actions .primary-button { border-color: #2563eb; background: #2563eb; color: #fff; }
+.flight-actions button:disabled { cursor: not-allowed; opacity: 0.45; }
+.flight-stats { margin: 12px 0 0; display: grid; gap: 8px; }
+.flight-stats div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.flight-stats dt { color: #738096; font-size: 13px; }
+.flight-stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.drone-marker { border: 0; background: transparent; }
+.drone-marker span { width: 26px; height: 26px; display: block; border: 3px solid #fff; border-radius: 50%; background: #f59e0b; box-shadow: 0 3px 10px rgba(23, 32, 51, 0.35); }
 .zone-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid #edf0f5; }
 .draw-zone-button, .draft-actions button { height: 34px; padding: 0 12px; border: 1px solid #cfd7e5; border-radius: 7px; background: #fff; color: #344054; cursor: pointer; font-weight: 700; font-size: 13px; }
 .draw-zone-button { width: 100%; margin-top: 10px; border-color: #f3b8b8; color: #b42318; }

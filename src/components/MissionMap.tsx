@@ -1,6 +1,5 @@
-import { useMemo } from 'react'
-import { divIcon, type LatLngExpression } from 'leaflet'
-import { CircleMarker, MapContainer, Marker, Polygon, Polyline, TileLayer, useMapEvents } from 'react-leaflet'
+import { divIcon } from 'leaflet'
+import { CircleMarker, MapContainer, Marker, Polygon, Polyline, TileLayer, Tooltip, useMapEvents } from 'react-leaflet'
 import type { LatLngPosition, MapMode, NoFlyZone } from '../types/mission'
 
 interface MissionMapProps {
@@ -8,8 +7,11 @@ interface MissionMapProps {
   zones: NoFlyZone[]
   draftZone: LatLngPosition[]
   mode: MapMode
+  route: LatLngPosition[]
+  dronePosition: LatLngPosition | null
   onAddWaypoint: (position: LatLngPosition) => void
   onAddZonePoint: (position: LatLngPosition) => void
+  onWaypointClick: (index: number) => void
 }
 
 function MapClickHandler({
@@ -34,12 +36,18 @@ function MapClickHandler({
 
 const zoneStyle = { color: '#dc2626', weight: 2, fillColor: '#dc2626', fillOpacity: 0.15 }
 
-export default function MissionMap({ waypoints, zones, draftZone, mode, onAddWaypoint, onAddZonePoint }: MissionMapProps) {
+export default function MissionMap({
+  waypoints,
+  zones,
+  draftZone,
+  mode,
+  route,
+  dronePosition,
+  onAddWaypoint,
+  onAddZonePoint,
+  onWaypointClick,
+}: MissionMapProps) {
   const center: LatLngPosition = [5.6037, -0.187]
-  const routePositions = useMemo<LatLngExpression[]>(
-    () => waypoints.map(([latitude, longitude]) => [latitude, longitude]),
-    [waypoints],
-  )
 
   return (
     <MapContainer center={center} zoom={13} scrollWheelZoom className="mission-map">
@@ -48,8 +56,8 @@ export default function MissionMap({ waypoints, zones, draftZone, mode, onAddWay
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <MapClickHandler mode={mode} onAddWaypoint={onAddWaypoint} onAddZonePoint={onAddZonePoint} />
-      {waypoints.length > 1 && (
-        <Polyline positions={routePositions} pathOptions={{ color: '#2563eb', weight: 4 }} />
+      {route.length > 1 && (
+        <Polyline positions={route} pathOptions={{ color: '#16a34a', weight: 4 }} />
       )}
       {zones.map((zone) => (
         <Polygon key={zone.id} positions={zone.vertices} pathOptions={zoneStyle} />
@@ -69,14 +77,34 @@ export default function MissionMap({ waypoints, zones, draftZone, mode, onAddWay
         <Marker
           key={`${latitude}-${longitude}-${index}`}
           position={[latitude, longitude]}
+          eventHandlers={{
+            click: (event) => {
+              // A marker click must not also add a waypoint on the map.
+              event.originalEvent.stopPropagation()
+              onWaypointClick(index)
+            },
+          }}
           icon={divIcon({
             className: 'routepilot-marker',
             html: `<span>${index + 1}</span>`,
             iconSize: [34, 34],
             iconAnchor: [17, 34],
           })}
-        />
+        >
+          {index === 0 && <Tooltip direction="top" offset={[0, -34]}>Click to close or open the loop</Tooltip>}
+        </Marker>
       ))}
+      {dronePosition && (
+        <Marker
+          position={dronePosition}
+          icon={divIcon({
+            className: 'drone-marker',
+            html: '<span></span>',
+            iconSize: [26, 26],
+            iconAnchor: [13, 13],
+          })}
+        />
+      )}
     </MapContainer>
   )
 }
