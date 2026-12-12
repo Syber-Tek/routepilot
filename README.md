@@ -16,7 +16,7 @@ Tick each item as it is finished.
 
 - [x] Map with click-to-add waypoints, undo and clear
 - [x] Distance, flight time and battery estimates
-- [ ] Drawing and deleting no-fly zones
+- [x] Drawing and deleting no-fly zones
 - [ ] Automatic routing around zones (A*)
 - [ ] Animated flight with battery, speed and time remaining
 - [ ] Replanning when a zone is added mid-flight

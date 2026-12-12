@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import MissionMap from './components/MissionMap'
 import { estimateMission } from './lib/battery'
-import type { LatLngPosition } from './types/mission'
+import type { LatLngPosition, MapMode, NoFlyZone } from './types/mission'
 import './App.css'
 
 function formatDistance(distanceM: number): string {
@@ -17,10 +17,39 @@ function formatDuration(timeMin: number): string {
 
 function App() {
   const [waypoints, setWaypoints] = useState<LatLngPosition[]>([])
+  const [zones, setZones] = useState<NoFlyZone[]>([])
+  const [mode, setMode] = useState<MapMode>('waypoint')
+  const [draftZone, setDraftZone] = useState<LatLngPosition[]>([])
   const estimate = useMemo(() => estimateMission(waypoints), [waypoints])
 
   const addWaypoint = (position: LatLngPosition) => {
     setWaypoints((current) => [...current, position])
+  }
+
+  const startDrawingZone = () => {
+    setDraftZone([])
+    setMode('zone')
+  }
+
+  const addZonePoint = (position: LatLngPosition) => {
+    setDraftZone((current) => [...current, position])
+  }
+
+  const finishZone = () => {
+    // A polygon needs at least three corners.
+    if (draftZone.length < 3) return
+    setZones((current) => [...current, { id: crypto.randomUUID(), vertices: draftZone }])
+    setDraftZone([])
+    setMode('waypoint')
+  }
+
+  const cancelDrawingZone = () => {
+    setDraftZone([])
+    setMode('waypoint')
+  }
+
+  const deleteZone = (id: string) => {
+    setZones((current) => current.filter((zone) => zone.id !== id))
   }
 
   return (
@@ -88,11 +117,60 @@ function App() {
               </p>
             )}
           </div>
+
+          <div className="zone-panel">
+            <p className="panel-label">No-fly zones</p>
+            {mode === 'zone' ? (
+              <div className="draft-controls">
+                <p>Click on the map to place corners ({draftZone.length} placed).</p>
+                <div className="draft-actions">
+                  <button type="button" className="primary-button" onClick={finishZone} disabled={draftZone.length < 3}>
+                    Finish zone
+                  </button>
+                  <button type="button" onClick={cancelDrawingZone}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className="draw-zone-button" onClick={startDrawingZone}>
+                Draw zone
+              </button>
+            )}
+
+            {zones.length > 0 && (
+              <ul className="zone-list">
+                {zones.map((zone, index) => (
+                  <li key={zone.id}>
+                    <span className="zone-swatch" />
+                    <span>Zone {index + 1} · {zone.vertices.length} corners</span>
+                    <button
+                      type="button"
+                      className="delete-button"
+                      onClick={() => deleteZone(zone.id)}
+                      aria-label={`Delete zone ${index + 1}`}
+                    >
+                      Delete
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </aside>
 
         <div className="map-panel">
-          <MissionMap waypoints={waypoints} onAddWaypoint={addWaypoint} />
-          <div className="map-tip">Click anywhere to add a waypoint</div>
+          <MissionMap
+            waypoints={waypoints}
+            zones={zones}
+            draftZone={draftZone}
+            mode={mode}
+            onAddWaypoint={addWaypoint}
+            onAddZonePoint={addZonePoint}
+          />
+          <div className="map-tip">
+            {mode === 'zone' ? 'Click to place zone corners' : 'Click anywhere to add a waypoint'}
+          </div>
         </div>
       </section>
     </main>
