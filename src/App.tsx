@@ -1,10 +1,23 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import MissionMap from './components/MissionMap'
+import { estimateMission } from './lib/battery'
 import type { LatLngPosition } from './types/mission'
 import './App.css'
 
+function formatDistance(distanceM: number): string {
+  return distanceM >= 1000 ? `${(distanceM / 1000).toFixed(2)} km` : `${Math.round(distanceM)} m`
+}
+
+function formatDuration(timeMin: number): string {
+  const totalSeconds = Math.round(timeMin * 60)
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return minutes > 0 ? `${minutes} min ${seconds} s` : `${seconds} s`
+}
+
 function App() {
   const [waypoints, setWaypoints] = useState<LatLngPosition[]>([])
+  const estimate = useMemo(() => estimateMission(waypoints), [waypoints])
 
   const addWaypoint = (position: LatLngPosition) => {
     setWaypoints((current) => [...current, position])
@@ -52,6 +65,29 @@ function App() {
               ))}
             </ol>
           )}
+
+          <div className="mission-estimate">
+            <p className="panel-label">Estimate</p>
+            <dl>
+              <div>
+                <dt>Distance</dt>
+                <dd>{formatDistance(estimate.distanceM)}</dd>
+              </div>
+              <div>
+                <dt>Flight time</dt>
+                <dd>{formatDuration(estimate.flightTimeMin)}</dd>
+              </div>
+              <div>
+                <dt>Battery used</dt>
+                <dd>{Math.round(estimate.batteryUsedPct)}%</dd>
+              </div>
+            </dl>
+            {estimate.isLowBattery && (
+              <p className="battery-warning">
+                Low battery: only {Math.round(estimate.batteryRemainingPct)}% would remain.
+              </p>
+            )}
+          </div>
         </aside>
 
         <div className="map-panel">

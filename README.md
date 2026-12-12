@@ -14,8 +14,8 @@ Planning a drone mission by hand is slow and error-prone. A straight line betwee
 
 Tick each item as it is finished.
 
-- [ ] Map with click-to-add waypoints, undo and clear
-- [ ] Distance, flight time and battery estimates
+- [x] Map with click-to-add waypoints, undo and clear
+- [x] Distance, flight time and battery estimates
 - [ ] Drawing and deleting no-fly zones
 - [ ] Automatic routing around zones (A*)
 - [ ] Animated flight with battery, speed and time remaining
