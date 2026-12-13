@@ -1,8 +1,9 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { positionAtDistance } from '../lib/flight'
 import { pathDistanceM, toLocalMeters } from '../lib/geo'
+import { boundsOf, chooseTileZoom, tileBounds, tileUrl, tilesForBounds } from '../lib/tiles'
 import type { LatLngPosition, NoFlyZone } from '../types/mission'
 
 interface DroneView3DProps {
@@ -59,15 +60,74 @@ function buildSceneLayout(path: LatLngPosition[], zones: NoFlyZone[]): SceneLayo
   }
 }
 
-function Ground() {
+function Ground({ showGrid }: { showGrid: boolean }) {
   return (
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]}>
         <planeGeometry args={[160, 160]} />
         <meshStandardMaterial color="#e8eef7" />
       </mesh>
-      <gridHelper args={[80, 80, '#aebdd2', '#d5dfec']} />
+      {showGrid && <gridHelper args={[80, 80, '#aebdd2', '#d5dfec']} />}
     </>
+  )
+}
+
+interface MapTileData {
+  url: string
+  position: [number, number, number]
+  size: [number, number]
+}
+
+/** Real OSM tiles covering the route, placed flat in the scene. */
+function buildMapTiles(path: LatLngPosition[], zones: NoFlyZone[], layout: SceneLayout): MapTileData[] {
+  const all = [...path, ...zones.flatMap((zone) => zone.vertices)]
+  if (all.length === 0) return []
+
+  const bounds = boundsOf(all)
+  const zoom = chooseTileZoom(bounds)
+
+  return tilesForBounds(bounds, zoom).map((tile) => {
+    const tileArea = tileBounds(tile)
+    const center: LatLngPosition = [(tileArea.north + tileArea.south) / 2, (tileArea.east + tileArea.west) / 2]
+    const northWest = layout.toWorld(toLocalMeters(layout.origin, [tileArea.north, tileArea.west]))
+    const southEast = layout.toWorld(toLocalMeters(layout.origin, [tileArea.south, tileArea.east]))
+    const worldCenter = layout.toWorld(toLocalMeters(layout.origin, center))
+
+    return {
+      url: tileUrl(tile),
+      position: [worldCenter[0], 0.005, worldCenter[1]],
+      size: [Math.abs(southEast[0] - northWest[0]), Math.abs(southEast[1] - northWest[1])],
+    }
+  })
+}
+
+function MapTile({ url, position, size }: MapTileData) {
+  const [texture, setTexture] = useState<THREE.Texture | null>(null)
+
+  useEffect(() => {
+    let loaded: THREE.Texture | null = null
+    const image = new Image()
+    image.crossOrigin = 'anonymous'
+    image.onload = () => {
+      loaded = new THREE.Texture(image)
+      loaded.colorSpace = THREE.SRGBColorSpace
+      loaded.needsUpdate = true
+      setTexture(loaded)
+    }
+    image.src = url
+    return () => {
+      image.onload = null
+      if (loaded) loaded.dispose()
+    }
+  }, [url])
+
+  // Nothing is drawn until the tile loads, so the plain ground shows instead.
+  if (!texture) return null
+  return (
+    <mesh position={position} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={size} />
+      <meshBasicMaterial map={texture} />
+    </mesh>
   )
 }
 
@@ -215,6 +275,7 @@ function clamp(value: number, min: number, max: number): number {
 export default function DroneView3D({ path, zones, flownM }: DroneView3DProps) {
   const layout = useMemo(() => buildSceneLayout(path, zones), [path, zones])
   const drone = useMemo(() => placeDrone(path, layout, flownM), [path, layout, flownM])
+  const mapTiles = useMemo(() => buildMapTiles(path, zones, layout), [path, zones, layout])
 
   const azimuth = useRef(0.7)
   const elevation = useRef(0.55)
@@ -251,7 +312,10 @@ export default function DroneView3D({ path, zones, flownM }: DroneView3DProps) {
         <ambientLight intensity={0.8} />
         <hemisphereLight args={['#dbeafe', '#94a3b8', 0.5]} />
         <directionalLight position={[12, 20, 8]} intensity={1.4} />
-        <Ground />
+        <Ground showGrid={mapTiles.length === 0} />
+        {mapTiles.map((tile) => (
+          <MapTile key={tile.url} {...tile} />
+        ))}
         <RouteLine points={layout.points} />
         {layout.zoneRings.map((ring, index) => (
           <ZonePrism key={index} ring={ring} />
@@ -259,7 +323,7 @@ export default function DroneView3D({ path, zones, flownM }: DroneView3DProps) {
         {drone && <Drone position={drone.position} heading={drone.heading} />}
         <CameraRig target={target} orbit={{ azimuth, elevation, radius }} />
       </Canvas>
-      <div className="view-hint">Drag to orbit · scroll to zoom</div>
+      <div className="view-hint">Drag to orbit · scroll to zoom · Map © OpenStreetMap contributors</div>
     </div>
   )
 }
