@@ -1,5 +1,6 @@
 import { divIcon } from 'leaflet'
 import { CircleMarker, MapContainer, Marker, Polygon, Polyline, TileLayer, Tooltip, useMapEvents } from 'react-leaflet'
+import droneIconSvg from '../assets/drone.svg?raw'
 import type { LatLngPosition, MapMode, NoFlyZone } from '../types/mission'
 
 interface MissionMapProps {
@@ -99,9 +100,9 @@ export default function MissionMap({
           position={dronePosition}
           icon={divIcon({
             className: 'drone-marker',
-            html: '<span></span>',
-            iconSize: [26, 26],
-            iconAnchor: [13, 13],
+            html: droneIconSvg,
+            iconSize: [40, 40],
+            iconAnchor: [20, 20],
           })}
         />
       )}

@@ -19,7 +19,9 @@ Tick each item as it is finished.
 - [x] Drawing and deleting no-fly zones
 - [x] Automatic routing around zones (A*)
 - [x] Animated flight with battery, speed and time remaining
-- [ ] Replanning when a zone is added mid-flight
+- [x] 3D view of the drone flying the route (Three.js)
+- [x] Selectable drone profiles with speed, endurance and range
+- [x] Replanning when a zone is added mid-flight
 - [ ] Saving and loading missions
 
 ## Tech stack

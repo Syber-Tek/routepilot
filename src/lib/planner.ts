@@ -1,7 +1,7 @@
 import { booleanIntersects, booleanPointInPolygon, buffer, lineString, point } from '@turf/turf'
 import type { Feature, MultiPolygon, Polygon } from 'geojson'
 import type { LatLngPosition, NoFlyZone } from '../types/mission'
-import { pathDistanceM, pointInZone, toLngLat, zonePolygon } from './geo'
+import { pathDistanceM, pointInZone, toLngLat, zonePolygon, METERS_PER_DEG_LAT } from './geo'
 
 // A course grid keeps A* cheap enough to run in the browser on every change.
 export const GRID_STEP_M = 25
@@ -9,7 +9,6 @@ export const GRID_STEP_M = 25
 export const SAFETY_MARGIN_M = 30
 const MAX_GRID_CELLS = 60_000
 const GRID_PADDING_M = 200
-const METERS_PER_DEG_LAT = 111_320
 
 export type RouteResult =
   | { ok: true; path: LatLngPosition[]; distanceM: number }
