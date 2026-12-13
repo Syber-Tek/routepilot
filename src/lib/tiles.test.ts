@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boundsOf, chooseTileZoom, latToTileY, lonToTileX, tileBounds, tilesForBounds } from './tiles'
+import { boundsOf, chooseTileZoom, latToTileY, lonToTileX, tileBounds, tileUrl, tilesForBounds } from './tiles'
 
 describe('slippy map tiles', () => {
   it('maps the origin to the middle tile', () => {
@@ -27,5 +27,12 @@ describe('slippy map tiles', () => {
     const large = boundsOf([[5.5, -0.3], [5.8, -0.1]])
     expect(chooseTileZoom(small)).toBeGreaterThan(chooseTileZoom(large))
     expect(tilesForBounds(large, chooseTileZoom(large)).length).toBeLessThanOrEqual(16)
+  })
+
+  it('fills a tile URL template', () => {
+    expect(tileUrl({ x: 3, y: 5, z: 7 })).toBe('https://tile.openstreetmap.org/7/3/5.png')
+    expect(tileUrl({ x: 3, y: 5, z: 7 }, 'https://{s}.example.com/{z}/{y}/{x}{r}.png')).toBe(
+      'https://a.example.com/7/5/3.png',
+    )
   })
 })

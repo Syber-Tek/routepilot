@@ -4,6 +4,7 @@ import MissionMap from './components/MissionMap'
 import { DRONE_IMAGES } from './components/droneImages'
 import { batteryUsedPct, estimateMission, LOW_BATTERY_PCT } from './lib/battery'
 import { DEFAULT_DRONE_ID, droneById, rangeM, toKmh, type DroneId } from './lib/drones'
+import { DEFAULT_MAP_STYLE_ID, MAP_STYLES, mapStyleById, type MapStyleId } from './lib/mapStyles'
 import { positionAtDistance, remainingWaypoints } from './lib/flight'
 import { pathDistanceM } from './lib/geo'
 import { planRoute } from './lib/planner'
@@ -36,7 +37,9 @@ function App() {
   const [loopClosed, setLoopClosed] = useState(false)
   const [droneId, setDroneId] = useState<DroneId>(DEFAULT_DRONE_ID)
   const [isDroneModalOpen, setIsDroneModalOpen] = useState(false)
+  const [mapStyleId, setMapStyleId] = useState<MapStyleId>(DEFAULT_MAP_STYLE_ID)
   const drone = droneById(droneId)
+  const mapStyle = mapStyleById(mapStyleId)
   const [isFlying, setIsFlying] = useState(false)
   const [flightPath, setFlightPath] = useState<LatLngPosition[]>([])
   const [flownM, setFlownM] = useState(0)
@@ -436,7 +439,20 @@ function App() {
           </div>
         </aside>
 
-        <div className="map-panel">
+        <div className={`map-panel map-style-${mapStyle.id}`}>
+          <label className="map-style-control">
+            <select
+              aria-label="Map style"
+              value={mapStyleId}
+              onChange={(event) => setMapStyleId(event.target.value as MapStyleId)}
+            >
+              {MAP_STYLES.map((style) => (
+                <option key={style.id} value={style.id}>
+                  {style.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="view-tabs">
             <button type="button" className={view === 'map' ? 'active' : ''} onClick={() => setView('map')}>
               Map
@@ -453,13 +469,22 @@ function App() {
               mode={mode}
               route={activePath}
               dronePosition={dronePosition}
+              mapStyle={mapStyle}
               onAddWaypoint={addWaypoint}
               onAddZonePoint={addZonePoint}
+              onFinishZone={finishZone}
               onWaypointClick={handleWaypointClick}
             />
           ) : (
             <Suspense fallback={<div className="view-loading">Loading 3D view…</div>}>
-              <DroneView3D path={activePath} zones={zones} flownM={flownM} />
+              <DroneView3D
+                path={activePath}
+                zones={zones}
+                flownM={flownM}
+                droneId={droneId}
+                tileUrlTemplate={mapStyle.url}
+                tileAttribution={mapStyle.attributionShort}
+              />
             </Suspense>
           )}
           {view === 'map' && (
