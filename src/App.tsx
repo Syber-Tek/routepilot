@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import MissionMap from './components/MissionMap'
 import { batteryUsedPct, CRUISE_SPEED_MPS, estimateMission, LOW_BATTERY_PCT } from './lib/battery'
-import { positionAtDistance } from './lib/flight'
+import { positionAtDistance, remainingWaypoints } from './lib/flight'
+import { pathDistanceM } from './lib/geo'
 import { planRoute } from './lib/planner'
 import type { LatLngPosition, MapMode, NoFlyZone } from './types/mission'
 import './App.css'
@@ -24,7 +25,11 @@ function App() {
   const [draftZone, setDraftZone] = useState<LatLngPosition[]>([])
   const [loopClosed, setLoopClosed] = useState(false)
   const [isFlying, setIsFlying] = useState(false)
+  const [flightPath, setFlightPath] = useState<LatLngPosition[]>([])
   const [flownM, setFlownM] = useState(0)
+  // Distance flown before the last replan, so battery keeps counting across replans.
+  const [flownBeforeM, setFlownBeforeM] = useState(0)
+  const [flightError, setFlightError] = useState<string | null>(null)
   const flownRef = useRef(0)
 
   // Closing the loop simply adds the start point as the last leg.
@@ -36,22 +41,28 @@ function App() {
   // Estimate battery from the real route when there is one, not the straight lines.
   const estimate = useMemo(() => estimateMission(route.ok ? route.path : waypoints), [route, waypoints])
 
-  const flightTimeMin = flownM / CRUISE_SPEED_MPS / 60
+  const activePath = flightPath.length > 0 ? flightPath : route.ok ? route.path : []
+  const remainingPathM =
+    flightPath.length > 0 ? Math.max(0, pathDistanceM(flightPath) - flownM) : route.ok ? route.distanceM : 0
+  const totalFlownM = flownBeforeM + flownM
+  const flightTimeMin = totalFlownM / CRUISE_SPEED_MPS / 60
   const batteryLeftPct = Math.max(0, 100 - batteryUsedPct(flightTimeMin))
-  const dronePosition = route.ok && (isFlying || flownM > 0) ? positionAtDistance(route.path, flownM) : null
+  const dronePosition =
+    flightPath.length > 0 && (isFlying || flownM > 0) ? positionAtDistance(flightPath, flownM) : null
 
   useEffect(() => {
-    if (!isFlying || !route.ok) return
+    if (!isFlying || flightPath.length < 2) return
 
+    const totalM = pathDistanceM(flightPath)
     let frame = 0
     let last = performance.now()
     const tick = (now: number) => {
       const deltaM = ((now - last) / 1000) * CRUISE_SPEED_MPS
       last = now
-      const nextM = Math.min(flownRef.current + deltaM, route.distanceM)
+      const nextM = Math.min(flownRef.current + deltaM, totalM)
       flownRef.current = nextM
       setFlownM(nextM)
-      if (nextM >= route.distanceM) {
+      if (nextM >= totalM) {
         setIsFlying(false)
         return
       }
@@ -59,11 +70,14 @@ function App() {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [isFlying, route])
+  }, [isFlying, flightPath])
 
   const stopFlight = () => {
     setIsFlying(false)
+    setFlightPath([])
     setFlownM(0)
+    setFlownBeforeM(0)
+    setFlightError(null)
     flownRef.current = 0
   }
 
@@ -94,11 +108,19 @@ function App() {
 
   const toggleFlight = () => {
     if (!route.ok || waypoints.length < 2) return
-    if (flownRef.current >= route.distanceM) {
-      flownRef.current = 0
-      setFlownM(0)
+    if (isFlying) {
+      setIsFlying(false)
+      return
     }
-    setIsFlying((current) => !current)
+    setFlightError(null)
+    if (flightPath.length === 0 || flownM >= pathDistanceM(flightPath)) {
+      // Start, or restart after landing, from the beginning of the planned route.
+      setFlightPath(route.path)
+      setFlownBeforeM(0)
+      setFlownM(0)
+      flownRef.current = 0
+    }
+    setIsFlying(true)
   }
 
   const startDrawingZone = () => {
@@ -113,8 +135,29 @@ function App() {
   const finishZone = () => {
     // A polygon needs at least three corners.
     if (draftZone.length < 3) return
-    stopFlight()
-    setZones((current) => [...current, { id: crypto.randomUUID(), vertices: draftZone }])
+
+    const newZone: NoFlyZone = { id: crypto.randomUUID(), vertices: draftZone }
+    const nextZones = [...zones, newZone]
+
+    // A zone added mid-flight must not leave the drone flying through it:
+    // replan from the drone's current position through the unvisited waypoints.
+    if (flightPath.length > 1 && flownM < pathDistanceM(flightPath)) {
+      const currentPosition = positionAtDistance(flightPath, flownM)
+      const unvisited = remainingWaypoints(routeWaypoints, flightPath, flownM)
+      const replanned = planRoute([currentPosition, ...unvisited], nextZones)
+
+      if (replanned.ok) {
+        setFlownBeforeM((current) => current + flownM)
+        setFlightPath(replanned.path)
+        setFlownM(0)
+        flownRef.current = 0
+      } else {
+        setIsFlying(false)
+        setFlightError(`Replanning failed: ${replanned.reason}`)
+      }
+    }
+
+    setZones(nextZones)
     setDraftZone([])
     setMode('waypoint')
   }
@@ -233,11 +276,11 @@ function App() {
                   </div>
                   <div>
                     <dt>Flown</dt>
-                    <dd>{formatDistance(flownM)}</dd>
+                    <dd>{formatDistance(totalFlownM)}</dd>
                   </div>
                   <div>
                     <dt>Time left</dt>
-                    <dd>{formatDuration((route.distanceM - flownM) / CRUISE_SPEED_MPS / 60)}</dd>
+                    <dd>{formatDuration(remainingPathM / CRUISE_SPEED_MPS / 60)}</dd>
                   </div>
                   <div>
                     <dt>Battery left</dt>
@@ -247,6 +290,7 @@ function App() {
                 {batteryLeftPct < LOW_BATTERY_PCT && (
                   <p className="battery-warning">Low battery during this flight.</p>
                 )}
+                {flightError && <p className="route-error">{flightError}</p>}
               </>
             ) : (
               <p className="route-hint">Plan a safe route first.</p>
@@ -300,7 +344,7 @@ function App() {
             zones={zones}
             draftZone={draftZone}
             mode={mode}
-            route={route.ok ? route.path : []}
+            route={activePath}
             dronePosition={dronePosition}
             onAddWaypoint={addWaypoint}
             onAddZonePoint={addZonePoint}
