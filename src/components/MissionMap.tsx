@@ -58,10 +58,17 @@ export default function MissionMap({
       />
       <MapClickHandler mode={mode} onAddWaypoint={onAddWaypoint} onAddZonePoint={onAddZonePoint} />
       {route.length > 1 && (
-        <Polyline positions={route} pathOptions={{ color: '#16a34a', weight: 4 }} />
+        <>
+          <Polyline positions={route} pathOptions={{ color: '#ffffff', weight: 8, opacity: 0.85 }} />
+          <Polyline positions={route} pathOptions={{ color: '#16a34a', weight: 4 }} />
+        </>
       )}
-      {zones.map((zone) => (
-        <Polygon key={zone.id} positions={zone.vertices} pathOptions={zoneStyle} />
+      {zones.map((zone, index) => (
+        <Polygon key={zone.id} positions={zone.vertices} pathOptions={zoneStyle}>
+          <Tooltip permanent direction="center" className="zone-tooltip">
+            Zone {index + 1}
+          </Tooltip>
+        </Polygon>
       ))}
       {draftZone.length > 1 && (
         <Polyline positions={draftZone} pathOptions={{ color: '#dc2626', weight: 2, dashArray: '6 6' }} />
