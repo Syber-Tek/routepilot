@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" aria-hidden="true">
+  <g stroke="#0f172a" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 40 18 50" />
+    <path d="M32 40 46 50" />
+  </g>
+  <g stroke="#2563eb" stroke-width="3" fill="#2563eb" fill-opacity="0.12">
+    <circle cx="18" cy="50" r="5.5" />
+    <circle cx="46" cy="50" r="5.5" />
+  </g>
+  <path d="M32 5c7 9 9 20 9 31 0 6-2 12-5 17H28c-3-5-5-11-5-17 0-11 2-22 9-31z" fill="#0f172a" />
+  <path d="M32 5c7 9 9 20 9 31 0 6-2 12-5 17h-4V5z" fill="#1e293b" />
+  <circle cx="32" cy="24" r="3" fill="#38bdf8" />
+  <path d="M27 44h10l-2 9h-6z" fill="#334155" />
+</svg>

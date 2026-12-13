@@ -18,10 +18,14 @@ export function batteryUsedPct(timeMin: number, enduranceMin: number = MAX_ENDUR
   return (timeMin / enduranceMin) * 100
 }
 
-export function estimateMission(waypoints: LatLngPosition[]): MissionEstimate {
+export function estimateMission(
+  waypoints: LatLngPosition[],
+  speedMps: number = CRUISE_SPEED_MPS,
+  enduranceMin: number = MAX_ENDURANCE_MIN,
+): MissionEstimate {
   const distanceM = pathDistanceM(waypoints)
-  const timeMin = flightTimeMin(distanceM)
-  const usedPct = batteryUsedPct(timeMin)
+  const timeMin = flightTimeMin(distanceM, speedMps)
+  const usedPct = batteryUsedPct(timeMin, enduranceMin)
   const remainingPct = Math.max(0, 100 - usedPct)
 
   return {

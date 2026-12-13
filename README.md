@@ -20,6 +20,7 @@ Tick each item as it is finished.
 - [x] Automatic routing around zones (A*)
 - [x] Animated flight with battery, speed and time remaining
 - [x] 3D view of the drone flying the route (Three.js)
+- [x] Selectable drone profiles with speed, endurance and range
 - [x] Replanning when a zone is added mid-flight
 - [ ] Saving and loading missions
 

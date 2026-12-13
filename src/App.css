@@ -68,6 +68,19 @@
 .view-hint { position: absolute; left: 50%; bottom: 18px; z-index: 1; transform: translateX(-50%); padding: 8px 12px; border-radius: 6px; background: rgba(23, 32, 51, 0.92); color: #fff; font-size: 12px; pointer-events: none; }
 .routepilot-marker { border: 0; background: transparent; }
 .routepilot-marker span { width: 34px; height: 34px; display: grid; place-items: center; border: 3px solid #fff; border-radius: 50%; background: #2563eb; box-shadow: 0 3px 10px rgba(23, 32, 51, 0.28); color: #fff; font-size: 13px; font-weight: 800; }
+.drone-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid #edf0f5; }
+.drone-options { margin-top: 10px; display: grid; gap: 8px; }
+.drone-option { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #dde3ec; border-radius: 8px; background: #fff; text-align: left; cursor: pointer; }
+.drone-option:hover { border-color: #b6c2d4; }
+.drone-option.active { border-color: #2563eb; background: #eff6ff; box-shadow: 0 0 0 1px #2563eb inset; }
+.drone-thumb { width: 42px; height: 42px; flex: none; }
+.drone-option-text { display: flex; flex-direction: column; min-width: 0; }
+.drone-option-text strong { font-size: 13px; color: #172033; }
+.drone-option-text span { font-size: 11px; color: #738096; }
+.drone-specs { margin: 12px 0 0; display: grid; gap: 6px; }
+.drone-specs div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.drone-specs dt { color: #738096; }
+.drone-specs dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) {
   .app-header { height: 74px; padding: 0 16px; }
   .workspace { height: calc(100svh - 74px); grid-template-columns: 1fr; grid-template-rows: auto minmax(420px, 1fr); }

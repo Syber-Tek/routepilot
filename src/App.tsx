@@ -1,12 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import DroneView3D from './components/DroneView3D'
 import MissionMap from './components/MissionMap'
-import { batteryUsedPct, CRUISE_SPEED_MPS, estimateMission, LOW_BATTERY_PCT } from './lib/battery'
+import { batteryUsedPct, estimateMission, LOW_BATTERY_PCT } from './lib/battery'
+import { DEFAULT_DRONE_ID, DRONES, droneById, rangeM, type DroneId } from './lib/drones'
 import { positionAtDistance, remainingWaypoints } from './lib/flight'
 import { pathDistanceM } from './lib/geo'
 import { planRoute } from './lib/planner'
+import cinematicImage from './assets/drone-cinematic.svg'
+import fpvImage from './assets/drone-fpv.svg'
+import racingImage from './assets/drone-racing.svg'
 import type { LatLngPosition, MapMode, NoFlyZone } from './types/mission'
 import './App.css'
+
+const DRONE_IMAGES: Record<DroneId, string> = {
+  fpv: fpvImage,
+  racing: racingImage,
+  cinematic: cinematicImage,
+}
 
 function formatDistance(distanceM: number): string {
   return distanceM >= 1000 ? `${(distanceM / 1000).toFixed(2)} km` : `${Math.round(distanceM)} m`
@@ -26,6 +36,8 @@ function App() {
   const [view, setView] = useState<'map' | '3d'>('map')
   const [draftZone, setDraftZone] = useState<LatLngPosition[]>([])
   const [loopClosed, setLoopClosed] = useState(false)
+  const [droneId, setDroneId] = useState<DroneId>(DEFAULT_DRONE_ID)
+  const drone = droneById(droneId)
   const [isFlying, setIsFlying] = useState(false)
   const [flightPath, setFlightPath] = useState<LatLngPosition[]>([])
   const [flownM, setFlownM] = useState(0)
@@ -41,14 +53,17 @@ function App() {
   )
   const route = useMemo(() => planRoute(routeWaypoints, zones), [routeWaypoints, zones])
   // Estimate battery from the real route when there is one, not the straight lines.
-  const estimate = useMemo(() => estimateMission(route.ok ? route.path : waypoints), [route, waypoints])
+  const estimate = useMemo(
+    () => estimateMission(route.ok ? route.path : waypoints, drone.cruiseSpeedMps, drone.enduranceMin),
+    [route, waypoints, drone],
+  )
 
   const activePath = flightPath.length > 0 ? flightPath : route.ok ? route.path : []
   const remainingPathM =
     flightPath.length > 0 ? Math.max(0, pathDistanceM(flightPath) - flownM) : route.ok ? route.distanceM : 0
   const totalFlownM = flownBeforeM + flownM
-  const flightTimeMin = totalFlownM / CRUISE_SPEED_MPS / 60
-  const batteryLeftPct = Math.max(0, 100 - batteryUsedPct(flightTimeMin))
+  const flightTimeMin = totalFlownM / drone.cruiseSpeedMps / 60
+  const batteryLeftPct = Math.max(0, 100 - batteryUsedPct(flightTimeMin, drone.enduranceMin))
   const dronePosition =
     flightPath.length > 0 && (isFlying || flownM > 0) ? positionAtDistance(flightPath, flownM) : null
 
@@ -59,7 +74,7 @@ function App() {
     let frame = 0
     let last = performance.now()
     const tick = (now: number) => {
-      const deltaM = ((now - last) / 1000) * CRUISE_SPEED_MPS
+      const deltaM = ((now - last) / 1000) * drone.cruiseSpeedMps
       last = now
       const nextM = Math.min(flownRef.current + deltaM, totalM)
       flownRef.current = nextM
@@ -72,7 +87,7 @@ function App() {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [isFlying, flightPath])
+  }, [isFlying, flightPath, drone])
 
   const stopFlight = () => {
     setIsFlying(false)
@@ -81,6 +96,12 @@ function App() {
     setFlownBeforeM(0)
     setFlightError(null)
     flownRef.current = 0
+  }
+
+  const selectDrone = (id: DroneId) => {
+    if (id === droneId) return
+    stopFlight()
+    setDroneId(id)
   }
 
   const addWaypoint = (position: LatLngPosition) => {
@@ -217,6 +238,44 @@ function App() {
             </ol>
           )}
 
+          <div className="drone-panel">
+            <p className="panel-label">Drone</p>
+            <div className="drone-options">
+              {DRONES.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className={`drone-option${option.id === droneId ? ' active' : ''}`}
+                  onClick={() => selectDrone(option.id)}
+                >
+                  <img className="drone-thumb" src={DRONE_IMAGES[option.id]} alt="" />
+                  <span className="drone-option-text">
+                    <strong>{option.name}</strong>
+                    <span>{option.tagline}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <dl className="drone-specs">
+              <div>
+                <dt>Cruise speed</dt>
+                <dd>{drone.cruiseSpeedMps} m/s</dd>
+              </div>
+              <div>
+                <dt>Max speed</dt>
+                <dd>{drone.maxSpeedMps} m/s</dd>
+              </div>
+              <div>
+                <dt>Endurance</dt>
+                <dd>{drone.enduranceMin} min</dd>
+              </div>
+              <div>
+                <dt>Max range</dt>
+                <dd>{formatDistance(rangeM(drone))}</dd>
+              </div>
+            </dl>
+          </div>
+
           <div className="mission-estimate">
             <p className="panel-label">Estimate</p>
             <dl>
@@ -274,7 +333,7 @@ function App() {
                 <dl className="flight-stats">
                   <div>
                     <dt>Speed</dt>
-                    <dd>{CRUISE_SPEED_MPS} m/s</dd>
+                    <dd>{drone.cruiseSpeedMps} m/s</dd>
                   </div>
                   <div>
                     <dt>Flown</dt>
@@ -282,7 +341,7 @@ function App() {
                   </div>
                   <div>
                     <dt>Time left</dt>
-                    <dd>{formatDuration(remainingPathM / CRUISE_SPEED_MPS / 60)}</dd>
+                    <dd>{formatDuration(remainingPathM / drone.cruiseSpeedMps / 60)}</dd>
                   </div>
                   <div>
                     <dt>Battery left</dt>
