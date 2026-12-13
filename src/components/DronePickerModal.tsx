@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { DRONES, toKmh, type DroneId } from '../lib/drones'
 import { DRONE_IMAGES } from './droneImages'
 
@@ -10,13 +10,43 @@ interface DronePickerModalProps {
 }
 
 export default function DronePickerModal({ open, selectedId, onSelect, onClose }: DronePickerModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+
   useEffect(() => {
     if (!open) return
+
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    closeRef.current?.focus()
+    document.body.style.overflow = 'hidden'
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return
+
+      // Keep Tab inside the dialog.
+      const focusable = dialogRef.current.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
     }
+
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = ''
+      previouslyFocused?.focus()
+    }
   }, [open, onClose])
 
   if (!open) return null
@@ -24,6 +54,7 @@ export default function DronePickerModal({ open, selectedId, onSelect, onClose }
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="drone-modal"
         role="dialog"
         aria-modal="true"
@@ -35,7 +66,7 @@ export default function DronePickerModal({ open, selectedId, onSelect, onClose }
             <p className="panel-label">Fleet</p>
             <h2 id="drone-modal-title">Add drone</h2>
           </div>
-          <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
+          <button ref={closeRef} type="button" className="modal-close" onClick={onClose} aria-label="Close">
             ×
           </button>
         </header>

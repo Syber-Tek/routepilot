@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import DronePickerModal from './components/DronePickerModal'
-import DroneView3D from './components/DroneView3D'
 import MissionMap from './components/MissionMap'
 import { DRONE_IMAGES } from './components/droneImages'
 import { batteryUsedPct, estimateMission, LOW_BATTERY_PCT } from './lib/battery'
@@ -10,6 +9,9 @@ import { pathDistanceM } from './lib/geo'
 import { planRoute } from './lib/planner'
 import type { LatLngPosition, MapMode, NoFlyZone } from './types/mission'
 import './App.css'
+
+// Three.js is heavy, so the 3D view is loaded only when it is opened.
+const DroneView3D = lazy(() => import('./components/DroneView3D'))
 
 function formatDistance(distanceM: number): string {
   return distanceM >= 1000 ? `${(distanceM / 1000).toFixed(2)} km` : `${Math.round(distanceM)} m`
@@ -320,13 +322,15 @@ function App() {
 
           <div className="route-panel">
             <p className="panel-label">Route</p>
-            {waypoints.length < 2 ? (
-              <p className="route-hint">Add at least two waypoints to plan a route.</p>
-            ) : route.ok ? (
-              <p className="route-ok">Path ready · {formatDistance(route.distanceM)}</p>
-            ) : (
-              <p className="route-error">{route.reason}</p>
-            )}
+            <div className="route-status" aria-live="polite">
+              {waypoints.length < 2 ? (
+                <p className="route-hint">Add at least two waypoints to plan a route.</p>
+              ) : route.ok ? (
+                <p className="route-ok">Path ready · {formatDistance(route.distanceM)}</p>
+              ) : (
+                <p className="route-error">{route.reason}</p>
+              )}
+            </div>
             <button
               type="button"
               className={`loop-button${loopClosed ? ' active' : ''}`}
@@ -372,14 +376,14 @@ function App() {
                     <span>Flight progress</span>
                     <span>{Math.round(progressPct)}%</span>
                   </div>
-                  <div className="progress-track">
+                  <div className="progress-track" role="progressbar" aria-label="Flight progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressPct)}>
                     <div className="progress-fill" style={{ width: `${progressPct}%` }} />
                   </div>
                   <div className="hud-row">
                     <span>Battery</span>
                     <span>{Math.round(batteryLeftPct)}%</span>
                   </div>
-                  <div className="battery-track">
+                  <div className="battery-track" role="progressbar" aria-label="Battery remaining" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(batteryLeftPct)}>
                     <div className={`battery-fill ${batteryState}`} style={{ width: `${batteryLeftPct}%` }} />
                   </div>
                 </div>
@@ -454,7 +458,9 @@ function App() {
               onWaypointClick={handleWaypointClick}
             />
           ) : (
-            <DroneView3D path={activePath} zones={zones} flownM={flownM} />
+            <Suspense fallback={<div className="view-loading">Loading 3D view…</div>}>
+              <DroneView3D path={activePath} zones={zones} flownM={flownM} />
+            </Suspense>
           )}
           {view === 'map' && (
             <div className="map-tip">
