@@ -1,22 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import DroneView3D from './components/DroneView3D'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import DronePickerModal from './components/DronePickerModal'
 import MissionMap from './components/MissionMap'
+import { DRONE_IMAGES } from './components/droneImages'
 import { batteryUsedPct, estimateMission, LOW_BATTERY_PCT } from './lib/battery'
-import { DEFAULT_DRONE_ID, DRONES, droneById, rangeM, type DroneId } from './lib/drones'
+import { DEFAULT_DRONE_ID, droneById, rangeM, toKmh, type DroneId } from './lib/drones'
 import { positionAtDistance, remainingWaypoints } from './lib/flight'
 import { pathDistanceM } from './lib/geo'
 import { planRoute } from './lib/planner'
-import cinematicImage from './assets/drone-cinematic.svg'
-import fpvImage from './assets/drone-fpv.svg'
-import racingImage from './assets/drone-racing.svg'
 import type { LatLngPosition, MapMode, NoFlyZone } from './types/mission'
 import './App.css'
 
-const DRONE_IMAGES: Record<DroneId, string> = {
-  fpv: fpvImage,
-  racing: racingImage,
-  cinematic: cinematicImage,
-}
+// Three.js is heavy, so the 3D view is loaded only when it is opened.
+const DroneView3D = lazy(() => import('./components/DroneView3D'))
 
 function formatDistance(distanceM: number): string {
   return distanceM >= 1000 ? `${(distanceM / 1000).toFixed(2)} km` : `${Math.round(distanceM)} m`
@@ -34,9 +29,13 @@ function App() {
   const [zones, setZones] = useState<NoFlyZone[]>([])
   const [mode, setMode] = useState<MapMode>('waypoint')
   const [view, setView] = useState<'map' | '3d'>('map')
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    localStorage.getItem('routepilot-theme') === 'dark' ? 'dark' : 'light',
+  )
   const [draftZone, setDraftZone] = useState<LatLngPosition[]>([])
   const [loopClosed, setLoopClosed] = useState(false)
   const [droneId, setDroneId] = useState<DroneId>(DEFAULT_DRONE_ID)
+  const [isDroneModalOpen, setIsDroneModalOpen] = useState(false)
   const drone = droneById(droneId)
   const [isFlying, setIsFlying] = useState(false)
   const [flightPath, setFlightPath] = useState<LatLngPosition[]>([])
@@ -61,11 +60,19 @@ function App() {
   const activePath = flightPath.length > 0 ? flightPath : route.ok ? route.path : []
   const remainingPathM =
     flightPath.length > 0 ? Math.max(0, pathDistanceM(flightPath) - flownM) : route.ok ? route.distanceM : 0
+  const flightTotalM = flightPath.length > 0 ? pathDistanceM(flightPath) : 0
+  const progressPct = flightTotalM > 0 ? Math.min(100, (flownM / flightTotalM) * 100) : 0
   const totalFlownM = flownBeforeM + flownM
   const flightTimeMin = totalFlownM / drone.cruiseSpeedMps / 60
   const batteryLeftPct = Math.max(0, 100 - batteryUsedPct(flightTimeMin, drone.enduranceMin))
+  const batteryState = batteryLeftPct < LOW_BATTERY_PCT ? 'critical' : batteryLeftPct < 50 ? 'warn' : 'good'
   const dronePosition =
     flightPath.length > 0 && (isFlying || flownM > 0) ? positionAtDistance(flightPath, flownM) : null
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('routepilot-theme', theme)
+  }, [theme])
 
   useEffect(() => {
     if (!isFlying || flightPath.length < 2) return
@@ -203,6 +210,14 @@ function App() {
           <h1>RoutePilot</h1>
         </div>
         <div className="waypoint-actions">
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          >
+            {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+          </button>
           <button type="button" onClick={undoWaypoint} disabled={waypoints.length === 0}>
             Undo
           </button>
@@ -217,6 +232,15 @@ function App() {
           <div>
             <p className="panel-label">Mission</p>
             <h2>Waypoints</h2>
+          </div>
+
+          <div className="mode-switch" role="group" aria-label="Map mode">
+            <button type="button" className={mode === 'waypoint' ? 'active' : ''} onClick={cancelDrawingZone}>
+              Waypoints
+            </button>
+            <button type="button" className={mode === 'zone' ? 'active' : ''} onClick={startDrawingZone}>
+              No-fly zone
+            </button>
           </div>
 
           {waypoints.length === 0 ? (
@@ -240,22 +264,17 @@ function App() {
 
           <div className="drone-panel">
             <p className="panel-label">Drone</p>
-            <div className="drone-options">
-              {DRONES.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  className={`drone-option${option.id === droneId ? ' active' : ''}`}
-                  onClick={() => selectDrone(option.id)}
-                >
-                  <img className="drone-thumb" src={DRONE_IMAGES[option.id]} alt="" />
-                  <span className="drone-option-text">
-                    <strong>{option.name}</strong>
-                    <span>{option.tagline}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
+            <button type="button" className="drone-selected" onClick={() => setIsDroneModalOpen(true)}>
+              <img className="drone-thumb" src={DRONE_IMAGES[drone.id]} alt="" />
+              <span className="drone-option-text">
+                <strong>{drone.name}</strong>
+                <span>{drone.tagline}</span>
+              </span>
+              <span className="drone-change">Change</span>
+            </button>
+            <button type="button" className="add-drone-button" onClick={() => setIsDroneModalOpen(true)}>
+              + Add drone
+            </button>
             <dl className="drone-specs">
               <div>
                 <dt>Cruise speed</dt>
@@ -263,7 +282,9 @@ function App() {
               </div>
               <div>
                 <dt>Max speed</dt>
-                <dd>{drone.maxSpeedMps} m/s</dd>
+                <dd>
+                  {drone.maxSpeedMps} m/s · {Math.round(toKmh(drone.maxSpeedMps))} km/h
+                </dd>
               </div>
               <div>
                 <dt>Endurance</dt>
@@ -301,13 +322,15 @@ function App() {
 
           <div className="route-panel">
             <p className="panel-label">Route</p>
-            {waypoints.length < 2 ? (
-              <p className="route-hint">Add at least two waypoints to plan a route.</p>
-            ) : route.ok ? (
-              <p className="route-ok">Path ready · {formatDistance(route.distanceM)}</p>
-            ) : (
-              <p className="route-error">{route.reason}</p>
-            )}
+            <div className="route-status" aria-live="polite">
+              {waypoints.length < 2 ? (
+                <p className="route-hint">Add at least two waypoints to plan a route.</p>
+              ) : route.ok ? (
+                <p className="route-ok">Path ready · {formatDistance(route.distanceM)}</p>
+              ) : (
+                <p className="route-error">{route.reason}</p>
+              )}
+            </div>
             <button
               type="button"
               className={`loop-button${loopClosed ? ' active' : ''}`}
@@ -348,6 +371,22 @@ function App() {
                     <dd>{Math.round(batteryLeftPct)}%</dd>
                   </div>
                 </dl>
+                <div className="hud">
+                  <div className="hud-row">
+                    <span>Flight progress</span>
+                    <span>{Math.round(progressPct)}%</span>
+                  </div>
+                  <div className="progress-track" role="progressbar" aria-label="Flight progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressPct)}>
+                    <div className="progress-fill" style={{ width: `${progressPct}%` }} />
+                  </div>
+                  <div className="hud-row">
+                    <span>Battery</span>
+                    <span>{Math.round(batteryLeftPct)}%</span>
+                  </div>
+                  <div className="battery-track" role="progressbar" aria-label="Battery remaining" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(batteryLeftPct)}>
+                    <div className={`battery-fill ${batteryState}`} style={{ width: `${batteryLeftPct}%` }} />
+                  </div>
+                </div>
                 {batteryLeftPct < LOW_BATTERY_PCT && (
                   <p className="battery-warning">Low battery during this flight.</p>
                 )}
@@ -373,9 +412,7 @@ function App() {
                 </div>
               </div>
             ) : (
-              <button type="button" className="draw-zone-button" onClick={startDrawingZone}>
-                Draw zone
-              </button>
+              zones.length === 0 && <p className="route-hint">No zones yet. Choose "No-fly zone" above to draw one.</p>
             )}
 
             {zones.length > 0 && (
@@ -421,7 +458,9 @@ function App() {
               onWaypointClick={handleWaypointClick}
             />
           ) : (
-            <DroneView3D path={activePath} zones={zones} flownM={flownM} />
+            <Suspense fallback={<div className="view-loading">Loading 3D view…</div>}>
+              <DroneView3D path={activePath} zones={zones} flownM={flownM} />
+            </Suspense>
           )}
           {view === 'map' && (
             <div className="map-tip">
@@ -430,6 +469,13 @@ function App() {
           )}
         </div>
       </section>
+
+      <DronePickerModal
+        open={isDroneModalOpen}
+        selectedId={droneId}
+        onSelect={selectDrone}
+        onClose={() => setIsDroneModalOpen(false)}
+      />
     </main>
   )
 }
