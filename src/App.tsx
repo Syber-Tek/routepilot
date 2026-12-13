@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import DroneView3D from './components/DroneView3D'
 import MissionMap from './components/MissionMap'
 import { batteryUsedPct, CRUISE_SPEED_MPS, estimateMission, LOW_BATTERY_PCT } from './lib/battery'
 import { positionAtDistance, remainingWaypoints } from './lib/flight'
@@ -22,6 +23,7 @@ function App() {
   const [waypoints, setWaypoints] = useState<LatLngPosition[]>([])
   const [zones, setZones] = useState<NoFlyZone[]>([])
   const [mode, setMode] = useState<MapMode>('waypoint')
+  const [view, setView] = useState<'map' | '3d'>('map')
   const [draftZone, setDraftZone] = useState<LatLngPosition[]>([])
   const [loopClosed, setLoopClosed] = useState(false)
   const [isFlying, setIsFlying] = useState(false)
@@ -339,20 +341,34 @@ function App() {
         </aside>
 
         <div className="map-panel">
-          <MissionMap
-            waypoints={waypoints}
-            zones={zones}
-            draftZone={draftZone}
-            mode={mode}
-            route={activePath}
-            dronePosition={dronePosition}
-            onAddWaypoint={addWaypoint}
-            onAddZonePoint={addZonePoint}
-            onWaypointClick={handleWaypointClick}
-          />
-          <div className="map-tip">
-            {mode === 'zone' ? 'Click to place zone corners' : 'Click anywhere to add a waypoint'}
+          <div className="view-tabs">
+            <button type="button" className={view === 'map' ? 'active' : ''} onClick={() => setView('map')}>
+              Map
+            </button>
+            <button type="button" className={view === '3d' ? 'active' : ''} onClick={() => setView('3d')}>
+              3D view
+            </button>
           </div>
+          {view === 'map' ? (
+            <MissionMap
+              waypoints={waypoints}
+              zones={zones}
+              draftZone={draftZone}
+              mode={mode}
+              route={activePath}
+              dronePosition={dronePosition}
+              onAddWaypoint={addWaypoint}
+              onAddZonePoint={addZonePoint}
+              onWaypointClick={handleWaypointClick}
+            />
+          ) : (
+            <DroneView3D path={activePath} zones={zones} flownM={flownM} />
+          )}
+          {view === 'map' && (
+            <div className="map-tip">
+              {mode === 'zone' ? 'Click to place zone corners' : 'Click anywhere to add a waypoint'}
+            </div>
+          )}
         </div>
       </section>
     </main>

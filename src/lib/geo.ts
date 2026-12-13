@@ -1,6 +1,8 @@
 import { booleanIntersects, booleanPointInPolygon, distance, lineString, point, polygon } from '@turf/turf'
 import type { LatLngPosition } from '../types/mission'
 
+export const METERS_PER_DEG_LAT = 111_320
+
 // Leaflet uses [lat, lng]; Turf and GeoJSON expect [lng, lat].
 // Convert here only, so the rest of the app never mixes the two orders.
 export function toLngLat([latitude, longitude]: LatLngPosition): [number, number] {
@@ -41,4 +43,12 @@ export function pointInZone(position: LatLngPosition, vertices: LatLngPosition[]
 export function segmentIntersectsZone(a: LatLngPosition, b: LatLngPosition, vertices: LatLngPosition[]): boolean {
   if (vertices.length < 3) return false
   return booleanIntersects(lineString([toLngLat(a), toLngLat(b)]), zonePolygon(vertices))
+}
+
+/** Flat-earth offset in metres from an origin: [eastM, northM]. Good enough at city scale. */
+export function toLocalMeters(origin: LatLngPosition, position: LatLngPosition): [number, number] {
+  const originLatRad = origin[0] * (Math.PI / 180)
+  const eastM = (position[1] - origin[1]) * METERS_PER_DEG_LAT * Math.cos(originLatRad)
+  const northM = (position[0] - origin[0]) * METERS_PER_DEG_LAT
+  return [eastM, northM]
 }
