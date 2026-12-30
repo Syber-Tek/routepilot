@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
+import type { DroneId } from '../lib/drones'
 import { positionAtDistance } from '../lib/flight'
 import { pathDistanceM, toLocalMeters } from '../lib/geo'
 import { boundsOf, chooseTileZoom, tileBounds, tileUrl, tilesForBounds } from '../lib/tiles'
@@ -10,19 +11,24 @@ interface DroneView3DProps {
   path: LatLngPosition[]
   zones: NoFlyZone[]
   flownM: number
+  droneId: DroneId
+  tileUrlTemplate: string
+  tileAttribution: string
 }
 
-// The scene is normalised so the longest side of the route spans this many units.
-const SCENE_SPAN = 30
-const DRONE_HEIGHT = 1.1
-const MIN_SPAN_M = 50
+// Everything in the scene is in real metres, so sizes and heights are comparable.
+const ALTITUDE_M = 120
+const ZONE_HEIGHT_M = 120
+const DRONE_SIZE_M = 6
+const MIN_SPAN_M = 100
 
-/** Static scene geometry in local 3D units: x = east, z = south, y = up. */
+/** Static scene geometry in metres: x = east, z = south, y = up. */
 interface SceneLayout {
   origin: LatLngPosition
   points: [number, number][]
   zoneRings: [number, number][][]
   toWorld: (local: [number, number]) => [number, number]
+  spanM: number
 }
 
 function buildSceneLayout(path: LatLngPosition[], zones: NoFlyZone[]): SceneLayout {
@@ -31,8 +37,13 @@ function buildSceneLayout(path: LatLngPosition[], zones: NoFlyZone[]): SceneLayo
   const localZones = zones.map((zone) => zone.vertices.map((vertex) => toLocalMeters(origin, vertex)))
   const all = [...localPath, ...localZones.flat()]
 
+  const toWorldWith = (centerX: number, centerY: number) => ([east, north]: [number, number]): [number, number] => [
+    east - centerX,
+    -(north - centerY),
+  ]
+
   if (all.length === 0) {
-    return { origin, points: [], zoneRings: [], toWorld: ([east, north]) => [east, -north] }
+    return { origin, points: [], zoneRings: [], toWorld: toWorldWith(0, 0), spanM: MIN_SPAN_M }
   }
 
   const xs = all.map(([east]) => east)
@@ -41,33 +52,27 @@ function buildSceneLayout(path: LatLngPosition[], zones: NoFlyZone[]): SceneLayo
   const maxX = Math.max(...xs)
   const minY = Math.min(...ys)
   const maxY = Math.max(...ys)
-  const span = Math.max(maxX - minX, maxY - minY, MIN_SPAN_M)
-  const scale = SCENE_SPAN / span
-  const centerX = (minX + maxX) / 2
-  const centerY = (minY + maxY) / 2
-
-  // North becomes -z so the map's "up" points away from the camera.
-  const toWorld = ([east, north]: [number, number]): [number, number] => [
-    (east - centerX) * scale,
-    -(north - centerY) * scale,
-  ]
+  const spanM = Math.max(maxX - minX, maxY - minY, MIN_SPAN_M)
+  const toWorld = toWorldWith((minX + maxX) / 2, (minY + maxY) / 2)
 
   return {
     origin,
     points: localPath.map(toWorld),
     zoneRings: localZones.map((ring) => ring.map(toWorld)),
     toWorld,
+    spanM,
   }
 }
 
-function Ground({ showGrid }: { showGrid: boolean }) {
+function Ground({ spanM, showGrid }: { spanM: number; showGrid: boolean }) {
+  const size = Math.max(400, spanM * 4)
   return (
     <>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]}>
-        <planeGeometry args={[160, 160]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.5, 0]}>
+        <planeGeometry args={[size, size]} />
         <meshStandardMaterial color="#e8eef7" />
       </mesh>
-      {showGrid && <gridHelper args={[80, 80, '#aebdd2', '#d5dfec']} />}
+      {showGrid && <gridHelper args={[size, 80, '#aebdd2', '#d5dfec']} />}
     </>
   )
 }
@@ -78,8 +83,13 @@ interface MapTileData {
   size: [number, number]
 }
 
-/** Real OSM tiles covering the route, placed flat in the scene. */
-function buildMapTiles(path: LatLngPosition[], zones: NoFlyZone[], layout: SceneLayout): MapTileData[] {
+/** Real map tiles covering the route, placed flat in the scene. */
+function buildMapTiles(
+  path: LatLngPosition[],
+  zones: NoFlyZone[],
+  layout: SceneLayout,
+  tileUrlTemplate: string,
+): MapTileData[] {
   const all = [...path, ...zones.flatMap((zone) => zone.vertices)]
   if (all.length === 0) return []
 
@@ -94,8 +104,8 @@ function buildMapTiles(path: LatLngPosition[], zones: NoFlyZone[], layout: Scene
     const worldCenter = layout.toWorld(toLocalMeters(layout.origin, center))
 
     return {
-      url: tileUrl(tile),
-      position: [worldCenter[0], 0.005, worldCenter[1]],
+      url: tileUrl(tile, tileUrlTemplate),
+      position: [worldCenter[0], 0.2, worldCenter[1]],
       size: [Math.abs(southEast[0] - northWest[0]), Math.abs(southEast[1] - northWest[1])],
     }
   })
@@ -131,16 +141,48 @@ function MapTile({ url, position, size }: MapTileData) {
   )
 }
 
-function RouteLine({ points }: { points: [number, number][] }) {
+/**
+ * A curve that follows a polyline exactly, segment by segment.
+ * TubeGeometry needs a Curve, and Catmull-Rom would bulge off the real route.
+ */
+class PolylineCurve extends THREE.Curve<THREE.Vector3> {
+  private readonly points: THREE.Vector3[]
+  private readonly lengths: number[]
+  private readonly total: number
+
+  constructor(points: THREE.Vector3[]) {
+    super()
+    this.points = points
+    this.lengths = [0]
+    for (let i = 1; i < points.length; i += 1) {
+      this.lengths.push(this.lengths[i - 1] + points[i].distanceTo(points[i - 1]))
+    }
+    this.total = this.lengths[this.lengths.length - 1] || 1
+  }
+
+  getPoint(t: number, target = new THREE.Vector3()): THREE.Vector3 {
+    const distance = Math.min(Math.max(t, 0), 1) * this.total
+    for (let i = 1; i < this.lengths.length; i += 1) {
+      if (distance <= this.lengths[i]) {
+        const segment = this.lengths[i] - this.lengths[i - 1] || 1
+        const ratio = (distance - this.lengths[i - 1]) / segment
+        return target.copy(this.points[i - 1]).lerp(this.points[i], ratio)
+      }
+    }
+    return target.copy(this.points[this.points.length - 1])
+  }
+}
+
+function RouteLine({ points, spanM }: { points: [number, number][]; spanM: number }) {
   const curve = useMemo(() => {
     if (points.length < 2) return null
-    return new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0.06, z)))
+    return new PolylineCurve(points.map(([x, z]) => new THREE.Vector3(x, 0.8, z)))
   }, [points])
 
   if (!curve) return null
   return (
     <mesh>
-      <tubeGeometry args={[curve, Math.max(48, points.length * 4), 0.05, 6, false]} />
+      <tubeGeometry args={[curve, Math.max(64, points.length * 4), Math.max(1, spanM * 0.001), 6, false]} />
       <meshStandardMaterial color="#16a34a" emissive="#16a34a" emissiveIntensity={0.45} />
     </mesh>
   )
@@ -155,7 +197,7 @@ function ZonePrism({ ring }: { ring: [number, number][] }) {
       else shape.lineTo(x, -z)
     })
     shape.closePath()
-    const shapeGeometry = new THREE.ExtrudeGeometry(shape, { depth: 1.4, bevelEnabled: false })
+    const shapeGeometry = new THREE.ExtrudeGeometry(shape, { depth: ZONE_HEIGHT_M, bevelEnabled: false })
     shapeGeometry.rotateX(-Math.PI / 2)
     return shapeGeometry
   }, [ring])
@@ -185,7 +227,37 @@ function placeDrone(path: LatLngPosition[], layout: SceneLayout, flownM: number)
   return { position, heading }
 }
 
-function Drone({ position, heading }: DronePlacement) {
+type DroneShape = 'quad' | 'ducted' | 'camera' | 'cargo' | 'rocket'
+
+interface DroneLook {
+  shape: DroneShape
+  accent: string
+  body: string
+}
+
+// Each profile gets its own silhouette and colour in the 3D view.
+const DRONE_LOOKS: Record<DroneId, DroneLook> = {
+  fpv: { shape: 'quad', accent: '#60a5fa', body: '#0f172a' },
+  racing: { shape: 'quad', accent: '#f97316', body: '#1f2937' },
+  cinematic: { shape: 'rocket', accent: '#38bdf8', body: '#0f172a' },
+  whoop: { shape: 'ducted', accent: '#a78bfa', body: '#1e293b' },
+  heavy: { shape: 'cargo', accent: '#94a3b8', body: '#334155' },
+  'dji-mini': { shape: 'camera', accent: '#cbd5e1', body: '#475569' },
+  'dji-mavic': { shape: 'camera', accent: '#94a3b8', body: '#1f2937' },
+  'dji-avata': { shape: 'ducted', accent: '#f472b6', body: '#1e293b' },
+  'dji-fpv': { shape: 'quad', accent: '#facc15', body: '#111827' },
+  record: { shape: 'rocket', accent: '#f59e0b', body: '#0f172a' },
+}
+
+const ROTOR_CORNERS: [number, number][] = [
+  [-0.6, -0.6],
+  [0.6, -0.6],
+  [-0.6, 0.6],
+  [0.6, 0.6],
+]
+
+function Drone({ position, heading, droneId }: DronePlacement & { droneId: DroneId }) {
+  const look = DRONE_LOOKS[droneId]
   const rotorRefs = useRef<(THREE.Mesh | null)[]>([])
   const groupRef = useRef<THREE.Group>(null)
 
@@ -194,38 +266,78 @@ function Drone({ position, heading }: DronePlacement) {
       if (rotor) rotor.rotation.y += delta * 45
     }
     if (groupRef.current) {
-      groupRef.current.position.y = DRONE_HEIGHT + Math.sin(state.clock.elapsedTime * 2.5) * 0.04
+      groupRef.current.position.y = ALTITUDE_M + Math.sin(state.clock.elapsedTime * 2.5) * 1.5
     }
   })
 
+  const rotorPositions: [number, number][] = look.shape === 'rocket'
+    ? [[-0.35, 0.55], [0.35, 0.55]]
+    : ROTOR_CORNERS
+
   return (
-    <group ref={groupRef} position={[position[0], DRONE_HEIGHT, position[1]]} rotation={[0, heading, 0]}>
-      <mesh>
-        <boxGeometry args={[0.55, 0.18, 0.75]} />
-        <meshStandardMaterial color="#0f172a" metalness={0.35} roughness={0.45} />
-      </mesh>
-      {/* Camera pod marks the front. */}
-      <mesh position={[0, -0.09, 0.34]}>
-        <sphereGeometry args={[0.09, 12, 12]} />
+    <group
+      ref={groupRef}
+      position={[position[0], ALTITUDE_M, position[1]]}
+      rotation={[0, heading, 0]}
+      scale={DRONE_SIZE_M}
+    >
+      {/* Main body */}
+      {look.shape === 'rocket' ? (
+        <mesh rotation={[Math.PI / 2, 0, 0]}>
+          <capsuleGeometry args={[0.14, 0.9, 6, 12]} />
+          <meshStandardMaterial color={look.body} metalness={0.45} roughness={0.35} />
+        </mesh>
+      ) : (
+        <mesh>
+          <boxGeometry args={[0.5, 0.16, look.shape === 'camera' ? 0.9 : 0.7]} />
+          <meshStandardMaterial color={look.body} metalness={0.35} roughness={0.45} />
+        </mesh>
+      )}
+
+      {/* Camera pod / gimbal */}
+      <mesh position={[0, look.shape === 'camera' ? -0.16 : -0.08, 0.34]}>
+        <sphereGeometry args={[look.shape === 'camera' ? 0.13 : 0.09, 12, 12]} />
         <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.7} />
       </mesh>
-      <mesh rotation={[0, Math.PI / 4, 0]}>
-        <boxGeometry args={[1.7, 0.05, 0.08]} />
-        <meshStandardMaterial color="#334155" />
-      </mesh>
-      <mesh rotation={[0, -Math.PI / 4, 0]}>
-        <boxGeometry args={[1.7, 0.05, 0.08]} />
-        <meshStandardMaterial color="#334155" />
-      </mesh>
-      {([[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]] as const).map(([x, z], index) => (
-        <group key={index} position={[x, 0.1, z]}>
+
+      {/* Cargo payload */}
+      {look.shape === 'cargo' && (
+        <mesh position={[0, -0.24, 0]}>
+          <boxGeometry args={[0.34, 0.24, 0.34]} />
+          <meshStandardMaterial color="#94a3b8" />
+        </mesh>
+      )}
+
+      {/* Arms */}
+      {look.shape !== 'rocket' && (
+        <>
+          <mesh rotation={[0, Math.PI / 4, 0]}>
+            <boxGeometry args={[1.6, 0.05, 0.08]} />
+            <meshStandardMaterial color={look.body} />
+          </mesh>
+          <mesh rotation={[0, -Math.PI / 4, 0]}>
+            <boxGeometry args={[1.6, 0.05, 0.08]} />
+            <meshStandardMaterial color={look.body} />
+          </mesh>
+        </>
+      )}
+
+      {/* Rotors, with ducts on the prop-guarded profiles */}
+      {rotorPositions.map(([x, z], index) => (
+        <group key={`${x}-${z}`} position={[x, 0.1, z]}>
+          {look.shape === 'ducted' && (
+            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.3, 0.05, 8, 24]} />
+              <meshStandardMaterial color={look.accent} />
+            </mesh>
+          )}
           <mesh
             ref={(element) => {
               rotorRefs.current[index] = element
             }}
           >
             <boxGeometry args={[0.62, 0.015, 0.05]} />
-            <meshStandardMaterial color="#60a5fa" emissive="#60a5fa" emissiveIntensity={0.5} />
+            <meshStandardMaterial color={look.accent} emissive={look.accent} emissiveIntensity={0.5} />
           </mesh>
           <mesh position={[0, -0.06, 0]}>
             <cylinderGeometry args={[0.045, 0.045, 0.12, 8]} />
@@ -233,10 +345,15 @@ function Drone({ position, heading }: DronePlacement) {
           </mesh>
         </group>
       ))}
-      {/* Soft shadow on the ground. */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -DRONE_HEIGHT + 0.02, 0]}>
-        <circleGeometry args={[0.55, 24]} />
+
+      {/* Shadow and height line keep the altitude readable. */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -ALTITUDE_M + 0.6, 0]}>
+        <circleGeometry args={[0.7, 24]} />
         <meshBasicMaterial color="#0f172a" transparent opacity={0.18} />
+      </mesh>
+      <mesh position={[0, -ALTITUDE_M / 2, 0]}>
+        <cylinderGeometry args={[0.02, 0.02, ALTITUDE_M, 4]} />
+        <meshBasicMaterial color="#64748b" transparent opacity={0.4} />
       </mesh>
     </group>
   )
@@ -245,21 +362,22 @@ function Drone({ position, heading }: DronePlacement) {
 interface OrbitRefs {
   azimuth: { current: number }
   elevation: { current: number }
-  radius: { current: number }
+  radiusFactor: { current: number }
 }
 
-function CameraRig({ target, orbit }: { target: [number, number, number]; orbit: OrbitRefs }) {
+function CameraRig({ target, spanM, orbit }: { target: [number, number, number]; spanM: number; orbit: OrbitRefs }) {
   const { camera } = useThree()
   const targetVec = useMemo(() => new THREE.Vector3(), [])
   const desiredVec = useMemo(() => new THREE.Vector3(), [])
 
   useFrame(() => {
     targetVec.set(...target)
-    const { azimuth, elevation, radius } = orbit
+    const { azimuth, elevation, radiusFactor } = orbit
+    const radius = Math.max(25, spanM * radiusFactor.current)
     desiredVec.set(
-      targetVec.x + radius.current * Math.cos(elevation.current) * Math.sin(azimuth.current),
-      targetVec.y + radius.current * Math.sin(elevation.current),
-      targetVec.z + radius.current * Math.cos(elevation.current) * Math.cos(azimuth.current),
+      targetVec.x + radius * Math.cos(elevation.current) * Math.sin(azimuth.current),
+      targetVec.y + radius * Math.sin(elevation.current),
+      targetVec.z + radius * Math.cos(elevation.current) * Math.cos(azimuth.current),
     )
     camera.position.lerp(desiredVec, 0.12)
     camera.lookAt(targetVec)
@@ -272,17 +390,21 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-export default function DroneView3D({ path, zones, flownM }: DroneView3DProps) {
+export default function DroneView3D({ path, zones, flownM, droneId, tileUrlTemplate, tileAttribution }: DroneView3DProps) {
   const layout = useMemo(() => buildSceneLayout(path, zones), [path, zones])
   const drone = useMemo(() => placeDrone(path, layout, flownM), [path, layout, flownM])
-  const mapTiles = useMemo(() => buildMapTiles(path, zones, layout), [path, zones, layout])
+  const mapTiles = useMemo(
+    () => buildMapTiles(path, zones, layout, tileUrlTemplate),
+    [path, zones, layout, tileUrlTemplate],
+  )
 
   const azimuth = useRef(0.7)
   const elevation = useRef(0.55)
-  const radius = useRef(7)
+  const radiusFactor = useRef(0.12)
   const drag = useRef<{ x: number; y: number } | null>(null)
 
-  const target: [number, number, number] = drone ? [drone.position[0], DRONE_HEIGHT, drone.position[1]] : [0, 1, 0]
+  const target: [number, number, number] = drone ? [drone.position[0], ALTITUDE_M, drone.position[1]] : [0, ALTITUDE_M / 2, 0]
+  const spanM = layout.spanM
 
   return (
     <div
@@ -303,27 +425,27 @@ export default function DroneView3D({ path, zones, flownM }: DroneView3DProps) {
         drag.current = null
       }}
       onWheel={(event) => {
-        radius.current = clamp(radius.current + event.deltaY * 0.01, 3.5, 30)
+        radiusFactor.current = clamp(radiusFactor.current * (1 + event.deltaY * 0.001), 0.02, 2)
       }}
     >
-      <Canvas camera={{ position: [8, 9, 13], fov: 45 }} dpr={[1, 2]}>
+      <Canvas camera={{ position: [spanM * 0.1, spanM * 0.12, spanM * 0.16], fov: 45, near: 0.5, far: 50000 }}>
         <color attach="background" args={['#eef3fa']} />
-        <fog attach="fog" args={['#eef3fa', 45, 120]} />
+        <fog attach="fog" args={['#eef3fa', spanM * 0.9, spanM * 4]} />
         <ambientLight intensity={0.8} />
         <hemisphereLight args={['#dbeafe', '#94a3b8', 0.5]} />
-        <directionalLight position={[12, 20, 8]} intensity={1.4} />
-        <Ground showGrid={mapTiles.length === 0} />
+        <directionalLight position={[spanM * 0.3, spanM * 0.6, spanM * 0.2]} intensity={1.4} />
+        <Ground spanM={spanM} showGrid={mapTiles.length === 0} />
         {mapTiles.map((tile) => (
           <MapTile key={tile.url} {...tile} />
         ))}
-        <RouteLine points={layout.points} />
+        <RouteLine points={layout.points} spanM={spanM} />
         {layout.zoneRings.map((ring, index) => (
           <ZonePrism key={index} ring={ring} />
         ))}
-        {drone && <Drone position={drone.position} heading={drone.heading} />}
-        <CameraRig target={target} orbit={{ azimuth, elevation, radius }} />
+        {drone && <Drone position={drone.position} heading={drone.heading} droneId={droneId} />}
+        <CameraRig target={target} spanM={spanM} orbit={{ azimuth, elevation, radiusFactor }} />
       </Canvas>
-      <div className="view-hint">Drag to orbit · scroll to zoom · Map © OpenStreetMap contributors</div>
+      <div className="view-hint">Drag to orbit · scroll to zoom · {tileAttribution}</div>
     </div>
   )
 }

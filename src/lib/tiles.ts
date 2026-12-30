@@ -73,7 +73,12 @@ export function boundsOf(positions: LatLngPosition[]): TileBounds {
   }
 }
 
-/** Tile URL for OpenStreetMap's standard raster tiles. */
-export function tileUrl({ x, y, z }: TileRef): string {
-  return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`
+/** Tile URL for a template such as OpenStreetMap's raster tiles. */
+export function tileUrl({ x, y, z }: TileRef, template = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'): string {
+  return template
+    .replace('{s}', 'a')
+    .replace('{z}', String(z))
+    .replace('{x}', String(x))
+    .replace('{y}', String(y))
+    .replace('{r}', '')
 }

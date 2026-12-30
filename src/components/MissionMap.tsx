@@ -2,6 +2,7 @@ import { divIcon } from 'leaflet'
 import { CircleMarker, MapContainer, Marker, Polygon, Polyline, TileLayer, Tooltip, useMapEvents } from 'react-leaflet'
 import droneIconSvg from '../assets/drone.svg?raw'
 import type { LatLngPosition, MapMode, NoFlyZone } from '../types/mission'
+import type { MapStyle } from '../lib/mapStyles'
 
 interface MissionMapProps {
   waypoints: LatLngPosition[]
@@ -10,21 +11,33 @@ interface MissionMapProps {
   mode: MapMode
   route: LatLngPosition[]
   dronePosition: LatLngPosition | null
+  mapStyle: MapStyle
   onAddWaypoint: (position: LatLngPosition) => void
   onAddZonePoint: (position: LatLngPosition) => void
+  onFinishZone: () => void
   onWaypointClick: (index: number) => void
 }
 
 function MapClickHandler({
   mode,
+  draftZone,
   onAddWaypoint,
   onAddZonePoint,
-}: Pick<MissionMapProps, 'mode' | 'onAddWaypoint' | 'onAddZonePoint'>) {
-  useMapEvents({
+  onFinishZone,
+}: Pick<MissionMapProps, 'mode' | 'draftZone' | 'onAddWaypoint' | 'onAddZonePoint' | 'onFinishZone'>) {
+  const map = useMapEvents({
     click(event) {
       // In draw-zone mode a click must only add a zone corner, never a waypoint.
       const position: LatLngPosition = [event.latlng.lat, event.latlng.lng]
       if (mode === 'zone') {
+        // Clicking the first corner closes the zone, like the waypoint loop.
+        if (draftZone.length >= 3) {
+          const firstCorner = map.latLngToContainerPoint(draftZone[0])
+          if (firstCorner.distanceTo(event.containerPoint) < 14) {
+            onFinishZone()
+            return
+          }
+        }
         onAddZonePoint(position)
       } else {
         onAddWaypoint(position)
@@ -44,8 +57,10 @@ export default function MissionMap({
   mode,
   route,
   dronePosition,
+  mapStyle,
   onAddWaypoint,
   onAddZonePoint,
+  onFinishZone,
   onWaypointClick,
 }: MissionMapProps) {
   const center: LatLngPosition = [5.6037, -0.187]
@@ -53,10 +68,19 @@ export default function MissionMap({
   return (
     <MapContainer center={center} zoom={13} scrollWheelZoom className="mission-map">
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        key={mapStyle.id}
+        attribution={mapStyle.attributionHtml}
+        url={mapStyle.url}
+        maxZoom={mapStyle.maxZoom}
+        subdomains={mapStyle.subdomains ?? 'abc'}
       />
-      <MapClickHandler mode={mode} onAddWaypoint={onAddWaypoint} onAddZonePoint={onAddZonePoint} />
+      <MapClickHandler
+        mode={mode}
+        draftZone={draftZone}
+        onAddWaypoint={onAddWaypoint}
+        onAddZonePoint={onAddZonePoint}
+        onFinishZone={onFinishZone}
+      />
       {route.length > 1 && (
         <>
           <Polyline positions={route} pathOptions={{ color: '#ffffff', weight: 8, opacity: 0.85 }} />
